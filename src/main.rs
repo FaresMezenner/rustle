@@ -14,17 +14,33 @@ struct Interval {
 }
 
 impl Interval {
-    fn new(start: usize, end: usize) -> Self {
-        Self { start, end }
+    fn new(start: usize, end: usize) -> Result<Self, IntervalError> {
+        if start <= end {
+            Ok(Self { start, end })
+        } else {
+            Err(IntervalError::StartEndRangeInvalid)
+        }
     }
 
     fn overlaps(&self, other: &Interval) -> bool {
         self.end >= other.start
     }
 
-    fn merge(&self, other: &Interval) -> Self {
-        Interval::new(self.start, other.end)
+    fn merge(&self, other: &Interval) -> Result<Self, IntervalError> {
+        if self.overlaps(&other) {
+            Ok(Self {
+                start: self.start,
+                end: other.end,
+            })
+        } else {
+            Err(IntervalError::NonOverlappingInterval)
+        }
     }
+}
+
+enum IntervalError {
+    StartEndRangeInvalid,
+    NonOverlappingInterval,
 }
 
 fn read_file(file: impl Read) -> Vec<String> {
@@ -59,7 +75,7 @@ fn create_intervals(
     lines: Vec<usize>,
     before_context: usize,
     after_context: usize,
-) -> Vec<Interval> {
+) -> Result<Vec<Interval>, IntervalError> {
     lines
         .iter()
         .map(|line| {
@@ -74,10 +90,7 @@ fn create_intervals(
 fn merge_intervals(intervals: Vec<Interval>) -> Vec<Interval> {
     intervals
         .into_iter()
-        .coalesce(|p, c| match p.overlaps(&c) {
-            true => Ok(p.merge(&c)),
-            false => Err((p, c)),
-        })
+        .coalesce(|p, c| p.merge(&c).map_err(|_| (p, c)))
         .collect()
 }
 
@@ -114,7 +127,13 @@ fn main() {
     let match_lines = find_matching_lines(&lines, regext);
 
     // creating the intervals
-    let intervals: Vec<_> = create_intervals(match_lines, before_context, after_context);
+    let intervals: Vec<_> = match create_intervals(match_lines, before_context, after_context) {
+        Ok(intervals) => intervals,
+        Err(_) => {
+            eprintln!("An error occurred while creating intervals");
+            exit(1);
+        }
+    };
 
     // merge overlapping intervals
     let intervals = merge_intervals(intervals);
