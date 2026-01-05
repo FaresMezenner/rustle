@@ -42,7 +42,7 @@ fn create_intervals(
     lines: Vec<usize>,
     before_context: usize,
     after_context: usize,
-) -> Result<Vec<Interval>, IntervalError> {
+) -> Result<Vec<Interval<usize>>, IntervalError> {
     lines
         .iter()
         .map(|line| {
@@ -54,14 +54,14 @@ fn create_intervals(
         .collect()
 }
 
-fn merge_intervals(intervals: Vec<Interval>) -> Vec<Interval> {
+fn merge_intervals(intervals: Vec<Interval<usize>>) -> Vec<Interval<usize>> {
     intervals
         .into_iter()
         .coalesce(|p, c| p.merge(&c).map_err(|_| (p, c)))
         .collect()
 }
 
-fn print_results(intervals: Vec<Interval>, lines: Vec<String>) {
+fn print_results(intervals: Vec<Interval<usize>>, lines: Vec<String>) {
     for interval in intervals {
         for (line_no, line) in lines
             .iter()

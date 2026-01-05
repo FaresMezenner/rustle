@@ -1,4 +1,6 @@
 /// A list specifying general categories of Interval errors.
+use std::{cmp::Ordering, fmt};
+#[derive(Debug)]
 pub enum IntervalError {
     /// Start is not less than or equal to end
     StartEndRangeInvalid,
@@ -18,12 +20,34 @@ pub enum IntervalError {
 /// assert_eq!(interval.start, 1);
 /// assert_eq!(interval.end, 10);
 /// ```
-pub struct Interval {
-    pub start: usize,
-    pub end: usize,
+
+#[derive(Debug, PartialEq)]
+pub struct Interval<T> {
+    pub start: T,
+    pub end: T,
 }
 
-impl Interval {
+impl<T: fmt::Display> fmt::Display for Interval<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}, {}]", self.start, self.end)
+    }
+}
+
+impl<T: PartialOrd> PartialOrd for Interval<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        if self == other {
+            return Some(Ordering::Equal);
+        } else if self.end < other.start {
+            return Some(Ordering::Less);
+        } else if self.start > other.end {
+            return Some(Ordering::Greater);
+        } else {
+            None
+        }
+    }
+}
+
+impl<T: Clone + PartialOrd> Interval<T> {
     /// Creates a new `Interval` set to `start` and `end`.
     ///
     /// # Examples
@@ -33,7 +57,7 @@ impl Interval {
     /// assert_eq!(interval.start, 1);
     /// assert_eq!(interval.end, 10);
     /// ```
-    pub fn new(start: usize, end: usize) -> Result<Self, IntervalError> {
+    pub fn new(start: T, end: T) -> Result<Self, IntervalError> {
         if start <= end {
             Ok(Self { start, end })
         } else {
@@ -66,7 +90,7 @@ impl Interval {
     /// assert_eq!(a.overlaps(&b), false);
     /// assert_eq!(b.overlaps(&a), true);
     /// ```
-    pub fn overlaps(&self, other: &Interval) -> bool {
+    pub fn overlaps(&self, other: &Interval<T>) -> bool {
         self.end >= other.start
     }
 
@@ -87,8 +111,8 @@ impl Interval {
     pub fn merge(&self, other: &Self) -> Result<Self, IntervalError> {
         if self.overlaps(other) {
             Ok(Self {
-                start: self.start,
-                end: other.end,
+                start: self.start.clone(),
+                end: other.end.clone(),
             })
         } else {
             Err(IntervalError::NonOverlappingInterval)
