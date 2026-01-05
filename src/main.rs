@@ -5,43 +5,10 @@ use std::{
 };
 
 // use clap;
+// mod interval;
+use interval::{Interval, IntervalError};
 use itertools::Itertools;
 use regex::Regex;
-
-struct Interval {
-    start: usize,
-    end: usize,
-}
-
-impl Interval {
-    fn new(start: usize, end: usize) -> Result<Self, IntervalError> {
-        if start <= end {
-            Ok(Self { start, end })
-        } else {
-            Err(IntervalError::StartEndRangeInvalid)
-        }
-    }
-
-    fn overlaps(&self, other: &Interval) -> bool {
-        self.end >= other.start
-    }
-
-    fn merge(&self, other: &Interval) -> Result<Self, IntervalError> {
-        if self.overlaps(&other) {
-            Ok(Self {
-                start: self.start,
-                end: other.end,
-            })
-        } else {
-            Err(IntervalError::NonOverlappingInterval)
-        }
-    }
-}
-
-enum IntervalError {
-    StartEndRangeInvalid,
-    NonOverlappingInterval,
-}
 
 fn read_file(file: impl Read) -> Vec<String> {
     BufReader::new(file).lines().map_while(Result::ok).collect()
