@@ -1,21 +1,47 @@
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
+    path::PathBuf,
     process::exit,
 };
 
-// use clap;
-// mod interval;
+use clap::Parser;
+
 use interval::{Interval, IntervalError};
 use itertools::Itertools;
 use regex::Regex;
+
+#[derive(Parser)]
+#[command(version, about, long_about=None)]
+struct Cli {
+    /// Prefix each line of output with the 1-based line number within its
+    /// input file.
+    #[arg(short, long, default_value_t = false)]
+    line_number: bool,
+
+    /// Print num lines of trailing context before matching lines.
+    #[arg(short, long, default_value_t = 0, value_name = "num")]
+    before_context: u8,
+
+    /// Print num lines of trailing context after matching lines.
+    #[arg(short, long, default_value_t = 0, value_name = "num")]
+    after_context: u8,
+
+    /// The regular expression to match.
+    #[arg(required = true)]
+    pattern: String,
+
+    /// List of files to search.
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+}
 
 fn read_file(file: impl Read) -> Vec<String> {
     BufReader::new(file).lines().map_while(Result::ok).collect()
 }
 
-fn create_regex(pattern: &str) -> Regex {
-    match Regex::new(pattern) {
+fn create_regex(pattern: String) -> Regex {
+    match Regex::new(&pattern) {
         Ok(regex) => {
             println!("{pattern} is a valid regular expression!");
             regex
@@ -61,7 +87,7 @@ fn merge_intervals(intervals: Vec<Interval<usize>>) -> Vec<Interval<usize>> {
         .collect()
 }
 
-fn print_results(intervals: Vec<Interval<usize>>, lines: Vec<String>) {
+fn print_results(intervals: Vec<Interval<usize>>, lines: Vec<String>, line_number: bool) {
     for interval in intervals {
         for (line_no, line) in lines
             .iter()
@@ -69,17 +95,37 @@ fn print_results(intervals: Vec<Interval<usize>>, lines: Vec<String>) {
             .take(interval.end + 1)
             .skip(interval.start)
         {
-            println!("{}: {line}", line_no + 1)
+            if line_number {
+                print!("{}: ", line_no + 1);
+            }
+            println!("{}", line);
         }
     }
 }
-
 fn main() {
-    let filename = "poem.txt";
+    let cli = match Cli::try_parse_from([
+        "rustle", // executable name
+        "--line-number",
+        "--before-context",
+        "1",
+        "--after-context",
+        "1",
+        "(all)|(little)", // pattern
+        "poem.txt",       // file
+    ]) {
+        Ok(cli) => cli,
+        Err(e) => {
+            eprintln!("Error parsing command line arguments: {e:?}");
+            exit(1);
+        }
+    };
 
-    let pattern = "him";
-    let before_context = 1;
-    let after_context = 1;
+    // get values from clap
+    let pattern: String = cli.pattern;
+    let line_number = cli.line_number;
+    let before_context = cli.before_context as usize;
+    let after_context = cli.after_context as usize;
+    let filename = "poem.txt";
 
     let regext = create_regex(pattern);
 
@@ -105,5 +151,5 @@ fn main() {
     // merge overlapping intervals
     let intervals = merge_intervals(intervals);
 
-    print_results(intervals, lines);
+    print_results(intervals, lines, line_number);
 }
