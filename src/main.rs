@@ -3,6 +3,7 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::PathBuf,
     process::exit,
+    thread,
 };
 
 use clap::Parser;
@@ -36,6 +37,17 @@ struct Cli {
     files: Vec<PathBuf>,
 }
 
+// Result from a thread
+struct RustleSuccess {
+    intervals: Vec<Interval<usize>>,
+    lines: Vec<String>,
+}
+
+// Result from a failed thread
+struct RustleFailure {
+    error: String,
+}
+
 fn read_file(file: impl Read) -> Vec<String> {
     BufReader::new(file).lines().map_while(Result::ok).collect()
 }
@@ -53,7 +65,7 @@ fn create_regex(pattern: String) -> Regex {
     }
 }
 
-fn find_matching_lines(lines: &Vec<String>, regex: Regex) -> Vec<usize> {
+fn find_matching_lines(lines: &[String], regex: &Regex) -> Vec<usize> {
     lines
         .iter()
         .enumerate()
@@ -61,7 +73,7 @@ fn find_matching_lines(lines: &Vec<String>, regex: Regex) -> Vec<usize> {
             true => Some(i),
             false => None,
         })
-        .collect()
+        .collect() // turns anything iterable into a collection
 }
 
 fn create_intervals(
@@ -110,8 +122,11 @@ fn main() {
         "1",
         "--after-context",
         "1",
-        "(all)|(little)", // pattern
-        "poem.txt",       // file
+        "(all)|(will)", // pattern
+        // file(s)...
+        "poem.txt",
+        "bad_file.txt", // intention failure
+        "scoped_threads.txt",
     ]) {
         Ok(cli) => cli,
         Err(e) => {
@@ -125,31 +140,111 @@ fn main() {
     let line_number = cli.line_number;
     let before_context = cli.before_context as usize;
     let after_context = cli.after_context as usize;
-    let filename = "poem.txt";
+    // let filename = "poem.txt";
 
-    let regext = create_regex(pattern);
+    let regex = create_regex(pattern);
 
-    let lines = match File::open(filename) {
-        Ok(file) => read_file(file),
-        Err(e) => {
-            eprintln!("Error opening {filename}, {e}");
-            exit(1);
+    let files = cli.files;
+
+    thread::scope(|s| {
+        let handles: Vec<_> = files
+            .iter()
+            .map(|file| {
+                let filename = match file.to_str() {
+                    Some(filename) => filename,
+                    None => {
+                        return Err(RustleFailure {
+                            error: format!("Invalid filename: {}", file.display()),
+                        });
+                    }
+                };
+
+                if !file.exists() {
+                    return Err(RustleFailure {
+                        error: format!("File not found: {}", filename),
+                    });
+                }
+
+                Ok(filename)
+            })
+            .map_ok(|filename| {
+                let regex = regex.clone();
+                // only spawn a thread for accessible file
+                s.spawn(move || {
+                    let lines = match File::open(filename) {
+                        // filename borrowed
+                        Ok(file) => read_file(file),
+                        Err(e) => {
+                            eprintln!("Error opening {filename}, {e}");
+                            exit(1);
+                        }
+                    };
+                    // let lines = read_file(mock_file);
+
+                    // store the 0-based line number for any matched line
+                    let match_lines = find_matching_lines(&lines, &regex);
+
+                    // create intervals of the form [a,b] with the before/after
+                    // context
+                    let intervals =
+                        match create_intervals(match_lines, before_context, after_context) {
+                            Ok(intervals) => intervals,
+                            Err(_) => {
+                                return Err(RustleFailure {
+                                    error: String::from(
+                                        "An error occurred while creating intervals",
+                                    ),
+                                });
+                            }
+                        };
+
+                    // merge overlapping intervals
+                    let intervals = merge_intervals(intervals);
+                    Ok(RustleSuccess { intervals, lines })
+                })
+            })
+            .collect();
+
+        // process all the results
+        for handle in handles {
+            let result = match handle {
+                Ok(scoped_join_handle) => scoped_join_handle,
+                Err(e) => {
+                    eprintln!("{}", e.error);
+                    continue;
+                }
+            };
+
+            if let Ok(result) = result.join() {
+                match result {
+                    Ok(result) => print_results(result.intervals, result.lines, line_number),
+                    Err(e) => eprintln!("{}", e.error),
+                };
+            };
         }
-    };
+    });
 
-    let match_lines = find_matching_lines(&lines, regext);
+    // let lines = match File::open(filename) {
+    //     Ok(file) => read_file(file),
+    //     Err(e) => {
+    //         eprintln!("Error opening {filename}, {e}");
+    //         exit(1);
+    //     }
+    // };
 
-    // creating the intervals
-    let intervals: Vec<_> = match create_intervals(match_lines, before_context, after_context) {
-        Ok(intervals) => intervals,
-        Err(_) => {
-            eprintln!("An error occurred while creating intervals");
-            exit(1);
-        }
-    };
+    // let match_lines = find_matching_lines(&lines, regex);
 
-    // merge overlapping intervals
-    let intervals = merge_intervals(intervals);
+    // // creating the intervals
+    // let intervals: Vec<_> = match create_intervals(match_lines, before_context, after_context) {
+    //     Ok(intervals) => intervals,
+    //     Err(_) => {
+    //         eprintln!("An error occurred while creating intervals");
+    //         exit(1);
+    //     }
+    // };
 
-    print_results(intervals, lines, line_number);
+    // // merge overlapping intervals
+    // let intervals = merge_intervals(intervals);
+
+    // print_results(intervals, lines, line_number);
 }
